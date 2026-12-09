@@ -1,0 +1,10 @@
+{
+  "name": "eft-devops-app",
+  "version": "1.0.0",
+  "description": "Aplicacion minima para Encargo EFT DOY0101",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node ../tests/index.test.js"
+  }
+}

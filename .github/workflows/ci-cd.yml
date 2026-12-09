@@ -1,0 +1,63 @@
+name: CI-CD Pipeline Minimalista
+
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  calidad-y-seguridad:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Ejecutar chequeo de seguridad y calidad
+        run: node scripts/security-check.js
+
+      - name: Auditar dependencias de app
+        working-directory: app
+        run: npm audit --audit-level=high || true
+
+      - name: Analisis SonarQube (si esta configurado)
+        if: env.SONAR_TOKEN != '' && env.SONAR_HOST_URL != ''
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        uses: SonarSource/sonarqube-scan-action@master
+
+  build-test-docker:
+    needs: calidad-y-seguridad
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout codigo
+        uses: actions/checkout@v4
+
+      - name: Construir imagen Docker
+        run: docker build -t eft-devops-app:${{ github.sha }} .
+
+      - name: Ejecutar pruebas unitarias dentro del contenedor
+        run: docker run --rm eft-devops-app:${{ github.sha }} node tests/index.test.js
+
+      - name: Login en Docker Hub (si hay credenciales)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publicar imagen en Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.DOCKERHUB_USERNAME != ''
+        run: |
+          docker tag eft-devops-app:${{ github.sha }} ${{ vars.DOCKERHUB_USERNAME }}/eft-devops-app:latest
+          docker tag eft-devops-app:${{ github.sha }} ${{ vars.DOCKERHUB_USERNAME }}/eft-devops-app:${{ github.sha }}
+          docker push ${{ vars.DOCKERHUB_USERNAME }}/eft-devops-app:latest
+          docker push ${{ vars.DOCKERHUB_USERNAME }}/eft-devops-app:${{ github.sha }}
